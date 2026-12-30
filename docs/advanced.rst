@@ -64,22 +64,61 @@ pybotters の自動認証処理を無効にする場合は、リクエストメ�
 Fetch data validation
 ---------------------
 
-:meth:`Client.fetch() <.Client.fetch>` メソッドの返り値にあるプロパティ :attr:`FetchResult.data <.FetchResult.data>` は通常 JSON をパースしたオブジェクトが格納されますが、
-少なくとも単純に ``if`` 文で評価しておくことでコードの安全性が高くなります。
+:meth:`Client.fetch() <.Client.fetch>` は、レスポンスの JSON をパースした結果を
+:attr:`FetchResult.data <.FetchResult.data>` に格納します。パースに失敗した場合は
+:class:`.NotJSONContent` が入ります。
+
+``if r.data:`` だけでは、正しい JSON の ``[]`` 、 ``{}`` 、 ``0`` 、 ``false`` 、 ``null`` も
+偽と判定されます。パースに失敗した場合だけを区別するには、型を確認します。
 
 .. code:: python
 
+    if isinstance(r.data, pybotters.NotJSONContent):
+        print("Not JSON content", r.text[:100])
+    else:
+        print(r.data)
+
+JSON として正しくても、必要な値が揃っているとは限りません。
+例えば、`Bitpont の Ostium BTC/USD レスポンス <https://www.bitpont.com/api/v1/read/ostium.quote?pairId=0>`_
+では、気配値（bid と ask）が ``data.quote`` の中にあります。
+次の例では、HTTP ステータスを確認した後、BTC/USD の気配値が両方とも数値で、 ``stale`` が ``false`` の場合だけ表示します。
+
+.. code:: python
+
+    import asyncio
+
+    import pybotters
+
+
     async def main():
-        async with pybotters.Client() as client:
-            r = await client.fetch("GET", "https://google.com")  # Not JSON content
+        async with pybotters.Client(apis={}) as client:
+            r = await client.fetch(
+                "GET",
+                "https://www.bitpont.com/api/v1/read/ostium.quote",
+                params={"pairId": "0"},
+            )
+            r.response.raise_for_status()
+            match r.data:
+                case pybotters.NotJSONContent():
+                    print("Not JSON content")
+                case {
+                    "state": "available",
+                    "data": {
+                        "quote": {
+                            "from": "BTC",
+                            "to": "USD",
+                            "stale": False,
+                            "bid": bid,
+                            "ask": ask,
+                        }
+                    },
+                } if type(bid) in (int, float) and type(ask) in (int, float):
+                    print("BTC/USD", bid, ask)
+                case _:
+                    print("No current quote")
 
-            if r.data:  # NotJSONContent
-                print(r["data"])  # KeyError will be raised
-            else:
-                print(f"Not JSON content: {r.text[:50]} ... {r.text[-50:]}")
 
-レスポンスが JSON ではないケースでは :attr:`FetchResult.data <.FetchResult.data>` には :class:`.NotJSONContent` が格納されます。
-:class:`.NotJSONContent` は評価結果は必ず ``False`` となります。 その為 ``if r.data:``  で評価しておくことにより意図しないエラーを防げます。
+    asyncio.run(main())
 
 .. note::
 
