@@ -390,7 +390,7 @@ How to implement original DataStore
 * :class:`.DataStoreCollection` のサブクラス
     1. :meth:`_init` メソッド
         * 引数: なし
-        * 処理: :meth:`.DataStoreCollection.create` を使って取引所の WebSocket チャンネルに相当する DataStore を生成する処理を実装します
+        * 処理: :meth:`.DataStoreCollection._create` を使って取引所の WebSocket チャンネルに相当する DataStore を生成する処理を実装します
     2. :meth:`_onmessage` メソッド
         * 引数: ``msg: Any, ws: ClientWebSocketResponse``
         * 処理: 受信した WebSocket メッセージのチャンネルを解釈して各 DataStore に振り分ける処理を実装します
@@ -424,13 +424,18 @@ How to implement original DataStore
 
 .. code:: python
 
+    import asyncio
+
+    from pybotters import DataStore, DataStoreCollection
+
+
     class SomeDataStore(DataStoreCollection):
         """ Some Exchange データストア"""
 
         def _init(self):
-            self.create("trade")
-            self.create("orderbook")
-            self.create("position")
+            self._create("trade", datastore_class=Trade)
+            self._create("orderbook", datastore_class=OrderBook)
+            self._create("position", datastore_class=Position)
 
         def _onmessage(self, msg, ws):
             # ex: msg = {"channel": "xxx", "data": ...}
@@ -438,9 +443,9 @@ How to implement original DataStore
             data = msg.get("data")
             if channel == "trade":
                 self.trade._onmessage(data)
-            elif channel == "orderbook"
+            elif channel == "orderbook":
                 self.orderbook._onmessage(data)
-            elif channel == "position"
+            elif channel == "position":
                 self.position._onmessage(data)
 
         async def initialize(self, *aws):
@@ -452,15 +457,15 @@ How to implement original DataStore
 
         @property
         def trade(self) -> "Trade":
-            return self.get("trade")
+            return self._get("trade", Trade)
 
         @property
         def orderbook(self) -> "OrderBook":
-            return self.get("orderbook")
+            return self._get("orderbook", OrderBook)
 
         @property
         def position(self) -> "Position":
-            return self.get("position")
+            return self._get("position", Position)
 
 
     class Trade(DataStore):
@@ -477,7 +482,7 @@ How to implement original DataStore
         _KEYS = ["symbol", "side", "price"]
 
         def _onmessage(self, data):
-            # ex: data = {"symbol": xxx", "asks": {"price": 1234, "size": 0.1}, ...}, "bids": ...}
+            # ex: data = {"symbol": "xxx", "asks": [{"price": 1234, "size": 0.1}], "bids": []}
             symbol = data["symbol"]
             data_to_update = []
             data_to_delete = []
@@ -485,13 +490,13 @@ How to implement original DataStore
             for side in ("asks", "bids"):
                 for row in data[side]:
                     row = {"symbol": symbol, "side": side, **row}
-                    if row["price"] == 0.0:
+                    if row["size"] == 0.0:
                         data_to_delete.append(row)
                     else:
                         data_to_update.append(row)
 
             self._update(data_to_update)
-            self._update(data_to_delete)
+            self._delete(data_to_delete)
 
         def sorted(self, query=None, limit=None):
             return self._sorted(
@@ -509,11 +514,11 @@ How to implement original DataStore
         _KEYS = ["symbol"]
 
         def _onmessage(self, data):
-            # ex: data = [{"symbol": "xxx", "side": "Buy", "size": 0.1]
+            # ex: data = [{"symbol": "xxx", "side": "Buy", "size": 0.1}]
             self._update(data)
 
         def _onresponse(self, data):
-            # ex: data = [{"symbol": "xxx", "side": "Buy", "size": 0.1]
+            # ex: data = [{"symbol": "xxx", "side": "Buy", "size": 0.1}]
             self._clear()
             self._update(data)
 
